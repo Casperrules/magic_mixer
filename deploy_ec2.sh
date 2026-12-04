@@ -2,11 +2,15 @@
 set -euo pipefail
 
 # ==============================================================================
-# Mixtape Studio — One-Command EC2 Deployment & Hardening Script (Ubuntu 24.04)
+# Mixtape Studio — One-Command Server Deployment & Hardening Script
+# Supports Ubuntu 24.04 LTS & Debian 12/13 (AWS EC2 / Lightsail / GCP / Azure)
+#
 # Usage:
 #   sudo bash deploy_ec2.sh
 # Optional env vars:
-#   APP_USER=mixtape APP_PASS=yourStrongPass DOMAIN=mix.example.com sudo -E bash deploy_ec2.sh
+#   DOMAIN=mix.example.com sudo -E bash deploy_ec2.sh
+#   ADMIN_USERNAME=admin ADMIN_PASSWORD=customPass sudo -E bash deploy_ec2.sh
+#   ENABLE_BASIC_AUTH=true APP_USER=mixtape APP_PASS=customPass sudo -E bash deploy_ec2.sh
 # ==============================================================================
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -16,20 +20,47 @@ fi
 
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_DIR="/opt/mixtape-studio"
+ENV_FILE="$APP_DIR/.env"
 RUN_USER="${SUDO_USER:-ubuntu}"
 if ! id "$RUN_USER" >/dev/null 2>&1; then
   RUN_USER="root"
 fi
 
-APP_USER="${APP_USER:-mixtape}"
-ENABLE_BASIC_AUTH="${ENABLE_BASIC_AUTH:-false}"
-GENERATED_PASS=0
-if [ "$ENABLE_BASIC_AUTH" = "true" ] && [ -z "${APP_PASS:-}" ]; then
-  APP_PASS="$(openssl rand -base64 18 | tr -dc 'A-Za-z0-9' | head -c 20)"
-  GENERATED_PASS=1
+# Generate strong Admin credentials (or use provided env vars)
+ADMIN_USERNAME="${ADMIN_USERNAME:-admin}"
+if [ -z "${ADMIN_PASSWORD:-}" ]; then
+  ADMIN_PASSWORD="$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9!@#%^&*' | head -c 22)"
+  GENERATED_ADMIN_PASS=1
+else
+  GENERATED_ADMIN_PASS=0
 fi
 
-echo "==> [1/7] Installing system packages, Nginx, SQLite, FFmpeg, Firewall & Fail2Ban..."
+JWT_SECRET="${JWT_SECRET:-$(openssl rand -hex 32)}"
+COOKIE_SECURE="false"
+if [ -n "${DOMAIN:-}" ]; then
+  COOKIE_SECURE="true"
+fi
+
+# Optional Nginx Basic Auth (OFF by default since app enforces JWT login)
+ENABLE_BASIC_AUTH="${ENABLE_BASIC_AUTH:-false}"
+APP_USER="${APP_USER:-mixtape}"
+GENERATED_BASIC_PASS=0
+if [ "$ENABLE_BASIC_AUTH" = "true" ] && [ -z "${APP_PASS:-}" ]; then
+  APP_PASS="$(openssl rand -base64 18 | tr -dc 'A-Za-z0-9' | head -c 20)"
+  GENERATED_BASIC_PASS=1
+fi
+
+echo "==> [1/8] Stopping any previously running backend & frontend processes..."
+systemctl stop mixtape-backend 2>/dev/null || true
+systemctl stop mixtape-frontend 2>/dev/null || true
+pkill -f "uvicorn app.main:app" 2>/dev/null || true
+pkill -f "vite" 2>/dev/null || true
+pkill -f "npm run dev" 2>/dev/null || true
+if command -v fuser >/dev/null 2>&1; then
+  fuser -k 8000/tcp 5173/tcp 5174/tcp 2>/dev/null || true
+fi
+
+echo "==> [2/8] Installing system packages, Nginx, SQLite, FFmpeg, Firewall & Fail2Ban..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
 apt-get install -y \
@@ -37,7 +68,7 @@ apt-get install -y \
   ffmpeg sqlite3 \
   nginx apache2-utils \
   ufw fail2ban unattended-upgrades \
-  curl unzip git rsync
+  curl unzip git rsync psmisc
 
 if ! command -v node >/dev/null 2>&1 || [ "$(node -v | sed 's/v//' | cut -d. -f1)" -lt 20 ]; then
   echo "==> Installing Node.js 22 LTS..."
@@ -50,30 +81,59 @@ if ! command -v deno >/dev/null 2>&1; then
   curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/usr/local sh
 fi
 
-echo "==> [2/7] Syncing application files to $APP_DIR..."
+echo "==> [3/8] Syncing application files to $APP_DIR (preserving workspace & .env)..."
 mkdir -p "$APP_DIR"
 rsync -a --delete \
   --exclude 'backend/.venv' \
   --exclude 'frontend/node_modules' \
   --exclude 'frontend/dist' \
   --exclude 'workspace' \
+  --exclude '.env' \
   --exclude '.git' \
   "$SRC_DIR/" "$APP_DIR/"
 mkdir -p "$APP_DIR/workspace/raw" "$APP_DIR/workspace/clips" "$APP_DIR/workspace/exports"
+
+# Preserve existing payment gateway keys if .env already exists
+EXISTING_PG_PROVIDER=""
+EXISTING_PG_KEY=""
+EXISTING_PG_SECRET=""
+if [ -f "$ENV_FILE" ]; then
+  EXISTING_PG_PROVIDER="$(grep -E '^PAYMENT_GATEWAY_PROVIDER=' "$ENV_FILE" | cut -d= -f2- || true)"
+  EXISTING_PG_KEY="$(grep -E '^PAYMENT_GATEWAY_API_KEY=' "$ENV_FILE" | cut -d= -f2- || true)"
+  EXISTING_PG_SECRET="$(grep -E '^PAYMENT_GATEWAY_SECRET=' "$ENV_FILE" | cut -d= -f2- || true)"
+fi
+
+cat > "$ENV_FILE" <<EOF
+ADMIN_USERNAME=$ADMIN_USERNAME
+ADMIN_PASSWORD=$ADMIN_PASSWORD
+JWT_SECRET=$JWT_SECRET
+COOKIE_SECURE=$COOKIE_SECURE
+PAYMENT_GATEWAY_PROVIDER=${PAYMENT_GATEWAY_PROVIDER:-$EXISTING_PG_PROVIDER}
+PAYMENT_GATEWAY_API_KEY=${PAYMENT_GATEWAY_API_KEY:-$EXISTING_PG_KEY}
+PAYMENT_GATEWAY_SECRET=${PAYMENT_GATEWAY_SECRET:-$EXISTING_PG_SECRET}
+PAYMENT_AMOUNT_CENTS=${PAYMENT_AMOUNT_CENTS:-199}
+PAYMENT_CURRENCY=${PAYMENT_CURRENCY:-USD}
+EOF
+chmod 600 "$ENV_FILE"
 chown -R "$RUN_USER:$RUN_USER" "$APP_DIR"
 
-echo "==> [3/7] Setting up Python venv, yt-dlp, and SQLite database..."
+echo "==> [4/8] Setting up Python venv, yt-dlp, SQLite DB & Admin user..."
 sudo -u "$RUN_USER" python3 -m venv "$APP_DIR/backend/.venv"
 sudo -u "$RUN_USER" "$APP_DIR/backend/.venv/bin/pip" install --upgrade pip
 sudo -u "$RUN_USER" "$APP_DIR/backend/.venv/bin/pip" install -r "$APP_DIR/backend/requirements.txt"
 
-# Initialize SQLite database schema immediately
-sudo -u "$RUN_USER" bash -c "cd '$APP_DIR/backend' && '$APP_DIR/backend/.venv/bin/python' -c 'from app.services.db import init_db; init_db()'"
+sudo -u "$RUN_USER" bash -c "
+  set -a
+  source '$ENV_FILE'
+  set +a
+  cd '$APP_DIR/backend'
+  '$APP_DIR/backend/.venv/bin/python' -c 'from app.services.db import init_db; from app.services.auth import ensure_admin_user; init_db(); ensure_admin_user()'
+"
 
-echo "==> [4/7] Building frontend production bundle..."
+echo "==> [5/8] Building frontend production bundle..."
 sudo -u "$RUN_USER" bash -c "cd '$APP_DIR/frontend' && npm ci && npm run build"
 
-echo "==> [5/7] Configuring systemd service (127.0.0.1:8000)..."
+echo "==> [6/8] Configuring systemd service (127.0.0.1:8000)..."
 cat > /etc/systemd/system/mixtape-backend.service <<EOF
 [Unit]
 Description=Mixtape Studio FastAPI Backend
@@ -83,6 +143,7 @@ After=network.target
 User=$RUN_USER
 Group=$RUN_USER
 WorkingDirectory=$APP_DIR/backend
+EnvironmentFile=$ENV_FILE
 Environment="PATH=$APP_DIR/backend/.venv/bin:/usr/local/bin:/usr/bin:/bin"
 ExecStart=$APP_DIR/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
 Restart=always
@@ -97,7 +158,7 @@ EOF
 systemctl daemon-reload
 systemctl enable --now mixtape-backend
 
-echo "==> [6/7] Hardening server (UFW firewall, Fail2Ban, Nginx + Rate Limiting)..."
+echo "==> [7/8] Hardening server (UFW firewall, Fail2Ban, Nginx + Rate Limiting)..."
 ufw default deny incoming
 ufw default allow outgoing
 ufw allow 22/tcp
@@ -187,33 +248,42 @@ ln -sf /etc/nginx/sites-available/mixtape-studio /etc/nginx/sites-enabled/mixtap
 nginx -t
 systemctl restart nginx
 
+SCHEME="http"
 if [ -n "${DOMAIN:-}" ]; then
   echo "==> Configuring HTTPS via Let's Encrypt for $DOMAIN..."
   apt-get install -y certbot python3-certbot-nginx
-  certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email || \
+  if certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email; then
+    SCHEME="https"
+  else
     echo "WARNING: Certbot failed (check DNS A-record for $DOMAIN). Site is still live on HTTP."
+  fi
 fi
 
-echo "==> [7/7] Running initial health & database checks..."
+echo "==> [8/8] Running initial health & database checks..."
 sleep 2
 HEALTH_JSON="$(curl -fsS http://127.0.0.1:8000/api/health)"
 DB_TABLES="$(sqlite3 "$APP_DIR/workspace/studio.db" ".tables")"
-PUBLIC_IP="$(curl -fsS --max-time 3 http://checkip.amazonaws.com 2>/dev/null || echo "<EC2_PUBLIC_IP>")"
+PUBLIC_IP="$(curl -fsS --max-time 3 http://checkip.amazonaws.com 2>/dev/null || echo "<SERVER_PUBLIC_IP>")"
 
 echo ""
 echo "=================================================================="
 echo "  Mixtape Studio Deployed & Hardened!"
 echo "=================================================================="
-echo "  URL:          http://${DOMAIN:-$PUBLIC_IP}"
+echo "  URL:            ${SCHEME}://${DOMAIN:-$PUBLIC_IP}"
+echo "  Admin Login:    Username: $ADMIN_USERNAME"
+if [ "$GENERATED_ADMIN_PASS" -eq 1 ]; then
+  echo "                  Password: $ADMIN_PASSWORD  (save this now!)"
+else
+  echo "                  Password: (as provided via ADMIN_PASSWORD)"
+fi
 if [ "$ENABLE_BASIC_AUTH" = "true" ]; then
-  echo "  Basic Auth:   Username: $APP_USER"
-  if [ "$GENERATED_PASS" -eq 1 ]; then
-    echo "                Password: $APP_PASS  (save this now!)"
-  else
-    echo "                Password: (as provided via APP_PASS)"
+  echo "  Basic Auth:     Username: $APP_USER"
+  if [ "$GENERATED_BASIC_PASS" -eq 1 ]; then
+    echo "                  Password: $APP_PASS  (save this now!)"
   fi
 fi
-echo "  Backend API:  $HEALTH_JSON"
-echo "  SQLite DB:    $APP_DIR/workspace/studio.db (tables: $DB_TABLES)"
-echo "  Firewall:     UFW active (22, 80, 443 only), Fail2Ban active"
+echo "  Env File:       $ENV_FILE (chmod 600)"
+echo "  Backend API:    $HEALTH_JSON"
+echo "  SQLite DB:      $APP_DIR/workspace/studio.db (tables: $DB_TABLES)"
+echo "  Firewall:       UFW active (22, 80, 443 only), Fail2Ban active"
 echo "=================================================================="
