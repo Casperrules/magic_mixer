@@ -22,11 +22,11 @@ if ! id "$RUN_USER" >/dev/null 2>&1; then
 fi
 
 APP_USER="${APP_USER:-mixtape}"
-if [ -z "${APP_PASS:-}" ]; then
+ENABLE_BASIC_AUTH="${ENABLE_BASIC_AUTH:-false}"
+GENERATED_PASS=0
+if [ "$ENABLE_BASIC_AUTH" = "true" ] && [ -z "${APP_PASS:-}" ]; then
   APP_PASS="$(openssl rand -base64 18 | tr -dc 'A-Za-z0-9' | head -c 20)"
   GENERATED_PASS=1
-else
-  GENERATED_PASS=0
 fi
 
 echo "==> [1/7] Installing system packages, Nginx, SQLite, FFmpeg, Firewall & Fail2Ban..."
@@ -97,7 +97,7 @@ EOF
 systemctl daemon-reload
 systemctl enable --now mixtape-backend
 
-echo "==> [6/7] Hardening server (UFW firewall, Fail2Ban, Nginx + Basic Auth + Rate Limiting)..."
+echo "==> [6/7] Hardening server (UFW firewall, Fail2Ban, Nginx + Rate Limiting)..."
 ufw default deny incoming
 ufw default allow outgoing
 ufw allow 22/tcp
@@ -108,9 +108,13 @@ ufw --force enable
 systemctl enable --now fail2ban
 dpkg-reconfigure -f noninteractive unattended-upgrades || true
 
-htpasswd -cb /etc/nginx/.htpasswd "$APP_USER" "$APP_PASS"
-chmod 640 /etc/nginx/.htpasswd
-chown root:www-data /etc/nginx/.htpasswd
+BASIC_AUTH_BLOCK=""
+if [ "$ENABLE_BASIC_AUTH" = "true" ]; then
+  htpasswd -cb /etc/nginx/.htpasswd "$APP_USER" "$APP_PASS"
+  chmod 640 /etc/nginx/.htpasswd
+  chown root:www-data /etc/nginx/.htpasswd
+  BASIC_AUTH_BLOCK=$'    auth_basic "Mixtape Studio";\n    auth_basic_user_file /etc/nginx/.htpasswd;'
+fi
 
 cat > /etc/nginx/conf.d/mixtape-ratelimit.conf <<'EOF'
 limit_req_zone $binary_remote_addr zone=api_general:10m rate=10r/s;
@@ -132,9 +136,7 @@ server {
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header Permissions-Policy "geolocation=(), camera=()" always;
 
-    # HTTP Basic Auth protecting the whole studio
-    auth_basic "Mixtape Studio";
-    auth_basic_user_file /etc/nginx/.htpasswd;
+$BASIC_AUTH_BLOCK
 
     root $APP_DIR/frontend/dist;
     index index.html;
@@ -203,11 +205,13 @@ echo "=================================================================="
 echo "  Mixtape Studio Deployed & Hardened!"
 echo "=================================================================="
 echo "  URL:          http://${DOMAIN:-$PUBLIC_IP}"
-echo "  Basic Auth:   Username: $APP_USER"
-if [ "$GENERATED_PASS" -eq 1 ]; then
-  echo "                Password: $APP_PASS  (save this now!)"
-else
-  echo "                Password: (as provided via APP_PASS)"
+if [ "$ENABLE_BASIC_AUTH" = "true" ]; then
+  echo "  Basic Auth:   Username: $APP_USER"
+  if [ "$GENERATED_PASS" -eq 1 ]; then
+    echo "                Password: $APP_PASS  (save this now!)"
+  else
+    echo "                Password: (as provided via APP_PASS)"
+  fi
 fi
 echo "  Backend API:  $HEALTH_JSON"
 echo "  SQLite DB:    $APP_DIR/workspace/studio.db (tables: $DB_TABLES)"
