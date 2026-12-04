@@ -138,8 +138,6 @@ def ingest_url(url: str, label: Optional[str] = None, tag: str = "Song") -> Medi
     cmd = [
         _yt_dlp_bin(),
         "--no-playlist",
-        "--proto",
-        "https,http",
         "-x",
         "--audio-format",
         "mp3",
