@@ -1,0 +1,19 @@
+# Distributable & build outputs
+dist/
+frontend/dist/
+*.tsbuildinfo
+
+# Dependencies & virtualenvs
+backend/.venv/
+frontend/node_modules/
+
+# Python caches
+__pycache__/
+.pytest_cache/
+*.pyc
+
+# Local runtime workspace & secrets
+workspace/
+
+# OS files
+.DS_Store
