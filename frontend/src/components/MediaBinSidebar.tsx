@@ -161,6 +161,14 @@ export const MediaBinSidebar: React.FC<MediaBinSidebarProps> = ({
       return;
     }
 
+    if (!navigator.mediaDevices?.getUserMedia) {
+      onNotify(
+        'Microphone access requires HTTPS (or localhost). Open this app over https:// to record Voice Notes.',
+        'error'
+      );
+      return;
+    }
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const recorder = new MediaRecorder(stream);
