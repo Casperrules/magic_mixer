@@ -14,9 +14,12 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../api/client';
 import { useProjectStore } from '../store/useProjectStore';
+import type { AuthUser, HealthResponse } from '../types/timeline';
 import { formatTimeMs } from '../utils/time';
 
 interface MediaBinSidebarProps {
+  currentUser: AuthUser | null;
+  health: HealthResponse | null;
   onNotify: (msg: string, type?: 'info' | 'error') => void;
 }
 
@@ -34,7 +37,11 @@ const createEmptyUrlEntry = (): UrlEntry => ({
   tag: 'Song',
 });
 
-export const MediaBinSidebar: React.FC<MediaBinSidebarProps> = ({ onNotify }) => {
+export const MediaBinSidebar: React.FC<MediaBinSidebarProps> = ({
+  currentUser,
+  health,
+  onNotify,
+}) => {
   const mediaBin = useProjectStore((s) => s.project.media_bin);
   const addMediaAsset = useProjectStore((s) => s.addMediaAsset);
   const removeMediaAsset = useProjectStore((s) => s.removeMediaAsset);
@@ -45,6 +52,8 @@ export const MediaBinSidebar: React.FC<MediaBinSidebarProps> = ({ onNotify }) =>
   const [fetchingProgress, setFetchingProgress] = useState<{ current: number; total: number } | null>(
     null
   );
+  const [limitWarningAcked, setLimitWarningAcked] = useState(false);
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
 
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -55,6 +64,17 @@ export const MediaBinSidebar: React.FC<MediaBinSidebarProps> = ({ onNotify }) =>
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<number | null>(null);
+
+  const freeLimit = health?.free_audio_limit ?? 3;
+  const isAdmin = currentUser?.role === 'admin';
+
+  const guardFreeLimit = (incomingCount: number, action: () => void) => {
+    if (isAdmin || limitWarningAcked || mediaBin.length + incomingCount <= freeLimit) {
+      action();
+      return;
+    }
+    setPendingAction(() => action);
+  };
 
   const updateUrlEntry = (id: string, patch: Partial<UrlEntry>) => {
     setUrlEntries((prev) => prev.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)));
@@ -68,11 +88,7 @@ export const MediaBinSidebar: React.FC<MediaBinSidebarProps> = ({ onNotify }) =>
     setUrlEntries((prev) => (prev.length > 1 ? prev.filter((e) => e.id !== id) : prev));
   };
 
-  const handleFetchUrls = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const validEntries = urlEntries.filter((entry) => entry.url.trim().length > 0);
-    if (validEntries.length === 0) return;
-
+  const executeFetchUrls = async (validEntries: UrlEntry[]) => {
     const failedEntries: UrlEntry[] = [];
     let successCount = 0;
 
@@ -102,11 +118,19 @@ export const MediaBinSidebar: React.FC<MediaBinSidebarProps> = ({ onNotify }) =>
     }
   };
 
-  const handleFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
+  const handleFetchUrls = (e: React.FormEvent) => {
+    e.preventDefault();
+    const validEntries = urlEntries.filter((entry) => entry.url.trim().length > 0);
+    if (validEntries.length === 0) return;
+    guardFreeLimit(validEntries.length, () => {
+      void executeFetchUrls(validEntries);
+    });
+  };
+
+  const executeFiles = async (fileList: File[]) => {
     setUploading(true);
     try {
-      for (const file of Array.from(files)) {
+      for (const file of fileList) {
         const asset = await apiClient.ingestUpload(file, file.name, undefined, 'Song', 'upload');
         addMediaAsset(asset);
         onNotify(`Uploaded "${asset.label}" (${formatTimeMs(asset.duration_ms)})`);
@@ -116,6 +140,14 @@ export const MediaBinSidebar: React.FC<MediaBinSidebarProps> = ({ onNotify }) =>
     } finally {
       setUploading(false);
     }
+  };
+
+  const handleFiles = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const fileList = Array.from(files);
+    guardFreeLimit(fileList.length, () => {
+      void executeFiles(fileList);
+    });
   };
 
   const toggleRecording = async () => {
@@ -180,8 +212,19 @@ export const MediaBinSidebar: React.FC<MediaBinSidebarProps> = ({ onNotify }) =>
   return (
     <aside className="w-72 shrink-0 border-r border-studio-border bg-studio-panel flex flex-col overflow-hidden">
       <div className="p-3 border-b border-studio-border space-y-3">
-        <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-          Audio Ingestion
+        <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-400">
+          <span>Audio Ingestion</span>
+          {!isAdmin && (
+            <span
+              className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                mediaBin.length > freeLimit
+                  ? 'bg-amber-500/20 text-amber-300'
+                  : 'bg-studio-surface text-slate-400'
+              }`}
+            >
+              {mediaBin.length}/{freeLimit} Free
+            </span>
+          )}
         </div>
 
         {/* URL Fetcher */}
@@ -315,7 +358,15 @@ export const MediaBinSidebar: React.FC<MediaBinSidebarProps> = ({ onNotify }) =>
 
           <button
             type="button"
-            onClick={toggleRecording}
+            onClick={() => {
+              if (recording) {
+                void toggleRecording();
+              } else {
+                guardFreeLimit(1, () => {
+                  void toggleRecording();
+                });
+              }
+            }}
             className={`rounded border p-2 flex flex-col items-center justify-center gap-1 transition ${
               recording
                 ? 'border-rose-500 bg-rose-500/20 text-rose-300 animate-pulse'
@@ -410,6 +461,42 @@ export const MediaBinSidebar: React.FC<MediaBinSidebarProps> = ({ onNotify }) =>
           })
         )}
       </div>
+
+      {pendingAction && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-xl border border-amber-500/40 bg-studio-panel p-5 shadow-2xl space-y-4">
+            <h3 className="text-sm font-bold text-amber-300">
+              Free Limit ({freeLimit} Audios) Exceeded
+            </h3>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              You are adding more than {freeLimit} audios. You can continue adding and editing
+              freely, but downloading the final mixtape may become paid since the free limit is
+              exceeded.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingAction(null)}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-studio-surface hover:bg-slate-700 border border-studio-border text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const act = pendingAction;
+                  setLimitWarningAcked(true);
+                  setPendingAction(null);
+                  act();
+                }}
+                className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white"
+              >
+                OK, Continue
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </aside>
   );
 };

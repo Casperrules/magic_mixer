@@ -46,6 +46,11 @@ export interface TimelineProject {
 
 export interface HealthResponse {
   status: string;
+  database?: string;
+  free_audio_limit?: number;
+  payment_gateway_configured?: boolean;
+  fixed_download_price_cents?: number;
+  fixed_download_currency?: string;
   tools: Record<string, string | null>;
 }
 
@@ -54,6 +59,10 @@ export interface ExportResponse {
   filename: string;
   duration_ms: number;
   format: string;
+  audio_count?: number;
+  requires_payment?: boolean;
+  amount_cents?: number;
+  currency?: string;
 }
 
 export interface AuthUser {

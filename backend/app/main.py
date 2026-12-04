@@ -24,12 +24,16 @@ from app.models import (
 )
 from app.services.auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
+    FREE_AUDIO_LIMIT,
     REFRESH_TOKEN_EXPIRE_DAYS,
     create_access_token,
     create_refresh_token,
+    ensure_admin_user,
     generate_csrf_token,
     get_current_user,
+    get_fixed_download_price,
     hash_password,
+    is_payment_gateway_configured,
     verify_and_rotate_refresh_token,
     verify_csrf_double_submit,
     verify_password,
@@ -37,12 +41,14 @@ from app.services.auth import (
 from app.services.db import (
     check_db_health,
     create_user,
+    get_export_record,
     get_usage_metrics,
     get_user_by_username,
     increment_metric,
     init_db,
     load_project_db,
     log_event,
+    record_export,
     revoke_refresh_token,
     save_project_db,
     update_user_last_login,
@@ -68,6 +74,7 @@ COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "false").lower() == "true"
 async def lifespan(_app: FastAPI):
     ensure_workspace_dirs()
     init_db()
+    ensure_admin_user()
     yield
 
 
@@ -155,6 +162,11 @@ def api_health() -> dict:
     health = check_health()
     db_status = check_db_health()
     health["database"] = db_status
+    health["free_audio_limit"] = FREE_AUDIO_LIMIT
+    health["payment_gateway_configured"] = is_payment_gateway_configured()
+    cents, currency = get_fixed_download_price()
+    health["fixed_download_price_cents"] = cents
+    health["fixed_download_currency"] = currency
     if db_status != "ok":
         health["status"] = "degraded"
     return health
@@ -423,6 +435,22 @@ def api_export(
 ) -> ExportResponse:
     try:
         out_path, total_duration_ms = export_mixtape(project)
+        unique_audio_ids = {c.asset_id for c in project.clips if c.trim_end_ms > c.trim_start_ms}
+        audio_count = max(len(unique_audio_ids), len(project.media_bin))
+
+        is_admin = user.get("role") == "admin"
+        gateway_active = is_payment_gateway_configured()
+        requires_payment = (not is_admin) and (audio_count > FREE_AUDIO_LIMIT) and gateway_active
+        cents, currency = get_fixed_download_price() if requires_payment else (0, "USD")
+
+        record_export(
+            filename=out_path.name,
+            user_id=user["id"],
+            audio_count=audio_count,
+            requires_payment=requires_payment,
+            amount_cents=cents,
+            currency=currency,
+        )
         increment_metric("exports_generated")
         increment_metric("bytes_exported", out_path.stat().st_size)
         log_event("export", out_path.name, user_id=user["id"])
@@ -431,6 +459,10 @@ def api_export(
             filename=out_path.name,
             duration_ms=total_duration_ms,
             format=project.export_format,
+            audio_count=audio_count,
+            requires_payment=requires_payment,
+            amount_cents=cents,
+            currency=currency,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -449,6 +481,23 @@ def api_download_export(
     file_path = EXPORTS_DIR / safe_name
     if not file_path.exists():
         raise HTTPException(status_code=404, detail="Exported file not found")
+
+    if user.get("role") != "admin":
+        record = get_export_record(safe_name)
+        if record and record.get("requires_payment") and not record.get("paid"):
+            raise HTTPException(
+                status_code=402,
+                detail={
+                    "message": (
+                        f"Free limit of {FREE_AUDIO_LIMIT} audios exceeded "
+                        f"({record.get('audio_count')} used). Payment required to download."
+                    ),
+                    "amount_cents": record.get("amount_cents", 199),
+                    "currency": record.get("currency", "USD"),
+                    "filename": safe_name,
+                },
+            )
+
     increment_metric("exports_downloaded")
     log_event("export_download", safe_name, user_id=user["id"])
     media_type = "audio/wav" if safe_name.endswith(".wav") else "audio/mpeg"

@@ -224,3 +224,91 @@ def test_upload_range_save_export_download_and_metrics(client: TestClient, tmp_p
             PROJECT_FILE.write_text(orig_project)
         elif PROJECT_FILE.exists():
             PROJECT_FILE.unlink()
+
+
+def test_admin_and_free_limit_paywall(client: TestClient, tmp_path: Path, monkeypatch):
+    created_files: list[Path] = []
+    try:
+        # Admin login always works
+        r_admin = client.post(
+            "/api/auth/login",
+            json={"username": "admin", "password": "AdminMixtape123!"},
+        )
+        assert r_admin.status_code == 200, r_admin.text
+        admin_data = r_admin.json()
+        assert admin_data["user"]["role"] == "admin"
+        admin_headers = {"Authorization": f"Bearer {admin_data['access_token']}"}
+
+        # Regular user
+        user_headers, _ = _register_and_login(client)
+
+        wav = tmp_path / "tone.wav"
+        _make_sine_wav(wav, freq=440, duration_s=2.0)
+
+        assets = []
+        for i in range(4):
+            with wav.open("rb") as f:
+                r = client.post(
+                    "/api/ingest/upload",
+                    files={"file": (f"tone_{i}.wav", f, "audio/wav")},
+                    headers=user_headers,
+                )
+            assert r.status_code == 200
+            a = r.json()
+            assets.append(a)
+            created_files.extend(RAW_DIR.glob(f"{a['asset_id']}*"))
+
+        project_4 = {
+            "project_id": "paywall_test",
+            "title": "Four Audios",
+            "export_format": "mp3",
+            "auto_duck_dialogues": False,
+            "media_bin": assets,
+            "clips": [
+                {
+                    "clip_id": f"c_{i}",
+                    "asset_id": a["asset_id"],
+                    "lane": 1,
+                    "start_time_ms": i * 1000,
+                    "trim_start_ms": 0,
+                    "trim_end_ms": 1000,
+                    "fade_in_ms": 0,
+                    "fade_out_ms": 0,
+                    "fade_curve": "qsin",
+                    "gain": 1.0,
+                }
+                for i, a in enumerate(assets)
+            ],
+        }
+
+        # 1) When payment gateway env is empty -> paymentless download allowed
+        monkeypatch.delenv("PAYMENT_GATEWAY_API_KEY", raising=False)
+        monkeypatch.delenv("PAYMENT_GATEWAY_SECRET", raising=False)
+        r_free = client.post("/api/export", json=project_4, headers=user_headers)
+        assert r_free.status_code == 200
+        free_exp = r_free.json()
+        assert free_exp["requires_payment"] is False
+        created_files.append(EXPORTS_DIR / free_exp["filename"])
+        assert client.get(free_exp["download_url"], headers=user_headers).status_code == 200
+
+        # 2) When payment gateway env is configured -> >3 audios blocked with 402 for regular user
+        monkeypatch.setenv("PAYMENT_GATEWAY_API_KEY", "pk_test_123")
+        r_paid = client.post("/api/export", json=project_4, headers=user_headers)
+        assert r_paid.status_code == 200
+        paid_exp = r_paid.json()
+        assert paid_exp["requires_payment"] is True
+        assert paid_exp["amount_cents"] == 199
+        created_files.append(EXPORTS_DIR / paid_exp["filename"])
+        assert client.get(paid_exp["download_url"], headers=user_headers).status_code == 402
+
+        # 3) Admin bypasses paywall even when gateway env is configured
+        r_admin_exp = client.post("/api/export", json=project_4, headers=admin_headers)
+        assert r_admin_exp.status_code == 200
+        admin_exp = r_admin_exp.json()
+        assert admin_exp["requires_payment"] is False
+        created_files.append(EXPORTS_DIR / admin_exp["filename"])
+        assert client.get(admin_exp["download_url"], headers=admin_headers).status_code == 200
+    finally:
+        for p in created_files:
+            if p.exists():
+                p.unlink()

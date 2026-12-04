@@ -11,7 +11,7 @@ import {
   Volume2,
   Waves,
 } from 'lucide-react';
-import { apiClient } from '../api/client';
+import { apiClient, PaymentRequiredError } from '../api/client';
 import { useProjectStore } from '../store/useProjectStore';
 import type { AuthUser, HealthResponse } from '../types/timeline';
 
@@ -19,6 +19,7 @@ interface TopBarProps {
   health: HealthResponse | null;
   currentUser: AuthUser | null;
   onOpenMetrics: () => void;
+  onPaywall: (info: { message: string; amountCents: number; currency: string; filename: string }) => void;
   onLogout: () => void;
   onNotify: (msg: string, type?: 'info' | 'error') => void;
 }
@@ -27,6 +28,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   health,
   currentUser,
   onOpenMetrics,
+  onPaywall,
   onLogout,
   onNotify,
 }) => {
@@ -59,10 +61,19 @@ export const TopBar: React.FC<TopBarProps> = ({
     setExporting(true);
     try {
       const res = await apiClient.exportMixtape(project);
-      onNotify(`Exported ${res.filename} — downloading...`);
+      onNotify(`Exported ${res.filename} — attempting download...`);
       await apiClient.downloadExport(res.download_url, res.filename);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Export failed', 'error');
+      if (err instanceof PaymentRequiredError) {
+        onPaywall({
+          message: err.message,
+          amountCents: err.amountCents,
+          currency: err.currency,
+          filename: err.filename,
+        });
+      } else {
+        onNotify(err instanceof Error ? err.message : 'Export failed', 'error');
+      }
     } finally {
       setExporting(false);
     }
@@ -213,6 +224,11 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span className="hidden lg:inline text-xs font-mono text-slate-300">
               @{currentUser.username}
             </span>
+            {currentUser.role === 'admin' && (
+              <span className="hidden lg:inline text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                Admin
+              </span>
+            )}
             <button
               type="button"
               onClick={onLogout}

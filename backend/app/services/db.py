@@ -74,6 +74,19 @@ def init_db() -> None:
                 metric_key TEXT PRIMARY KEY,
                 metric_value INTEGER NOT NULL DEFAULT 0
             );
+
+            CREATE TABLE IF NOT EXISTS exports (
+                filename TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                audio_count INTEGER NOT NULL DEFAULT 0,
+                requires_payment INTEGER NOT NULL DEFAULT 0,
+                paid INTEGER NOT NULL DEFAULT 0,
+                amount_cents INTEGER NOT NULL DEFAULT 0,
+                currency TEXT NOT NULL DEFAULT 'USD',
+                payment_ref TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
             """
         )
         for tbl in ("projects", "media_assets", "audit_logs"):
@@ -269,3 +282,64 @@ def get_usage_metrics() -> dict:
         },
         "recent_events": recent_events,
     }
+
+
+def upsert_admin_user_db(username: str, password_hash: str) -> None:
+    now = datetime.now(timezone.utc).isoformat()
+    with _connect() as conn:
+        existing = conn.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
+        if existing:
+            conn.execute(
+                "UPDATE users SET password_hash = ?, role = 'admin' WHERE id = ?",
+                (password_hash, existing["id"]),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO users (username, password_hash, role, created_at) VALUES (?, ?, 'admin', ?)",
+                (username, password_hash, now),
+            )
+
+
+def record_export(
+    filename: str,
+    user_id: int,
+    audio_count: int,
+    requires_payment: bool,
+    amount_cents: int,
+    currency: str,
+) -> None:
+    now = datetime.now(timezone.utc).isoformat()
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO exports (filename, user_id, audio_count, requires_payment, paid, amount_cents, currency, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(filename) DO UPDATE SET
+                requires_payment=excluded.requires_payment,
+                amount_cents=excluded.amount_cents
+            """,
+            (
+                filename,
+                user_id,
+                audio_count,
+                1 if requires_payment else 0,
+                0 if requires_payment else 1,
+                amount_cents,
+                currency,
+                now,
+            ),
+        )
+
+
+def get_export_record(filename: str) -> Optional[dict]:
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM exports WHERE filename = ?", (filename,)).fetchone()
+        return dict(row) if row else None
+
+
+def mark_export_paid(filename: str, payment_ref: str) -> None:
+    with _connect() as conn:
+        conn.execute(
+            "UPDATE exports SET paid = 1, payment_ref = ? WHERE filename = ?",
+            (payment_ref, filename),
+        )

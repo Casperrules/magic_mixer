@@ -17,6 +17,7 @@ from app.services.db import (
     revoke_all_user_refresh_tokens,
     revoke_refresh_token,
     store_refresh_token,
+    upsert_admin_user_db,
 )
 from app.services.media import WORKSPACE_DIR, ensure_workspace_dirs
 
@@ -170,3 +171,27 @@ def get_current_user(
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
     return user
+
+
+FREE_AUDIO_LIMIT = 3
+
+
+def ensure_admin_user() -> None:
+    admin_user = os.environ.get("ADMIN_USERNAME", "admin").strip() or "admin"
+    admin_pass = os.environ.get("ADMIN_PASSWORD", "AdminMixtape123!").strip() or "AdminMixtape123!"
+    upsert_admin_user_db(admin_user, hash_password(admin_pass))
+
+
+def is_payment_gateway_configured() -> bool:
+    api_key = os.environ.get("PAYMENT_GATEWAY_API_KEY", "").strip()
+    api_secret = os.environ.get("PAYMENT_GATEWAY_SECRET", "").strip()
+    return bool(api_key or api_secret)
+
+
+def get_fixed_download_price() -> tuple[int, str]:
+    try:
+        cents = int(os.environ.get("PAYMENT_AMOUNT_CENTS", "199"))
+    except ValueError:
+        cents = 199
+    currency = (os.environ.get("PAYMENT_CURRENCY", "USD").strip() or "USD").upper()
+    return max(50, cents), currency

@@ -64,6 +64,10 @@ class ExportResponse(BaseModel):
     filename: str
     duration_ms: int
     format: str
+    audio_count: int = 0
+    requires_payment: bool = False
+    amount_cents: int = 0
+    currency: str = "USD"
 
 
 class AuthRegisterRequest(BaseModel):

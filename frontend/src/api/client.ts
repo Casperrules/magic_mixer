@@ -8,6 +8,20 @@ import type {
   UsageMetrics,
 } from '../types/timeline';
 
+export class PaymentRequiredError extends Error {
+  amountCents: number;
+  currency: string;
+  filename: string;
+
+  constructor(message: string, amountCents: number, currency: string, filename: string) {
+    super(message);
+    this.name = 'PaymentRequiredError';
+    this.amountCents = amountCents;
+    this.currency = currency;
+    this.filename = filename;
+  }
+}
+
 let accessToken: string | null = null;
 let csrfToken: string | null = null;
 let refreshPromise: Promise<TokenResponse | null> | null = null;
@@ -216,6 +230,23 @@ export const apiClient = {
 
   async downloadExport(downloadUrl: string, filename: string): Promise<void> {
     const res = await authFetch(downloadUrl);
+    if (res.status === 402) {
+      let msg = 'Payment required to download this mixtape.';
+      let cents = 199;
+      let currency = 'USD';
+      try {
+        const body = await res.json();
+        const detail = body?.detail;
+        if (detail && typeof detail === 'object') {
+          msg = detail.message || msg;
+          cents = detail.amount_cents ?? cents;
+          currency = detail.currency ?? currency;
+        }
+      } catch {
+        // ignore parse error
+      }
+      throw new PaymentRequiredError(msg, cents, currency, filename);
+    }
     if (!res.ok) {
       throw new Error(`Download failed (${res.status}): login required`);
     }

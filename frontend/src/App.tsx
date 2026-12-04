@@ -5,6 +5,7 @@ import { AuthModal } from './components/AuthModal';
 import { InspectorPanel } from './components/InspectorPanel';
 import { MediaBinSidebar } from './components/MediaBinSidebar';
 import { MetricsModal } from './components/MetricsModal';
+import { PaywallModal } from './components/PaywallModal';
 import { SequenceDrawer } from './components/SequenceDrawer';
 import { TimelineCanvas } from './components/TimelineCanvas';
 import { TopBar } from './components/TopBar';
@@ -22,6 +23,12 @@ export function App() {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [metricsOpen, setMetricsOpen] = useState(false);
+  const [paywallInfo, setPaywallInfo] = useState<{
+    message: string;
+    amountCents: number;
+    currency: string;
+    filename: string;
+  } | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const setProject = useProjectStore((s) => s.setProject);
@@ -167,12 +174,13 @@ export function App() {
         health={health}
         currentUser={currentUser}
         onOpenMetrics={() => setMetricsOpen(true)}
+        onPaywall={(info) => setPaywallInfo(info)}
         onLogout={handleLogout}
         onNotify={notify}
       />
 
       <div className="flex-1 flex overflow-hidden">
-        <MediaBinSidebar onNotify={notify} />
+        <MediaBinSidebar currentUser={currentUser} health={health} onNotify={notify} />
 
         <main className="flex-1 flex flex-col overflow-hidden">
           <TimelineCanvas />
@@ -192,6 +200,16 @@ export function App() {
       )}
 
       {metricsOpen && <MetricsModal onClose={() => setMetricsOpen(false)} />}
+
+      {paywallInfo && (
+        <PaywallModal
+          message={paywallInfo.message}
+          amountCents={paywallInfo.amountCents}
+          currency={paywallInfo.currency}
+          filename={paywallInfo.filename}
+          onClose={() => setPaywallInfo(null)}
+        />
+      )}
 
       {toast && (
         <div
