@@ -55,7 +55,7 @@ export const TimelineCanvas: React.FC = () => {
   return (
     <div className="flex-1 flex overflow-hidden bg-studio-bg relative">
       {/* Left Track Headers */}
-      <div className="w-36 md:w-52 shrink-0 border-r border-studio-border bg-studio-panel flex flex-col z-20">
+      <div className="w-36 lg:w-52 shrink-0 border-r border-studio-border bg-studio-panel flex flex-col z-20">
         <div className="h-8 border-b border-studio-border px-3 flex items-center text-[11px] font-semibold uppercase tracking-wider text-slate-400">
           Tracks
         </div>

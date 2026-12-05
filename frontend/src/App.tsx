@@ -173,7 +173,7 @@ export function App() {
   }, []);
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-studio-bg text-slate-100 overflow-hidden">
+    <div className="h-[100dvh] w-full flex flex-col bg-studio-bg text-slate-100 overflow-hidden">
       <TopBar
         health={health}
         currentUser={currentUser}
@@ -183,11 +183,11 @@ export function App() {
         onNotify={notify}
       />
 
-      <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
         <div
           className={`${
-            mobileTab === 'media' ? 'flex flex-1 overflow-hidden' : 'hidden'
-          } md:flex md:flex-none`}
+            mobileTab === 'media' ? 'flex flex-1 min-h-0 overflow-hidden' : 'hidden'
+          } lg:flex lg:flex-none`}
         >
           <MediaBinSidebar currentUser={currentUser} health={health} onNotify={notify} />
         </div>
@@ -195,7 +195,7 @@ export function App() {
         <main
           className={`${
             mobileTab === 'timeline' ? 'flex' : 'hidden'
-          } md:flex flex-1 flex-col overflow-hidden`}
+          } lg:flex flex-1 min-h-0 flex-col overflow-hidden`}
         >
           <TimelineCanvas />
           <SequenceDrawer />
@@ -208,15 +208,15 @@ export function App() {
 
         <div
           className={`${
-            mobileTab === 'inspector' ? 'flex flex-1 overflow-hidden' : 'hidden'
-          } md:flex md:flex-none`}
+            mobileTab === 'inspector' ? 'flex flex-1 min-h-0 overflow-hidden' : 'hidden'
+          } lg:flex lg:flex-none`}
         >
           <InspectorPanel />
         </div>
       </div>
 
-      {/* Mobile Bottom Navigation Bar */}
-      <nav className="md:hidden h-14 shrink-0 border-t border-studio-border bg-studio-panel grid grid-cols-3">
+      {/* Mobile Bottom Navigation Bar (Portrait & Landscape phones < 1024px) */}
+      <nav className="lg:hidden h-14 shrink-0 border-t border-studio-border bg-studio-panel grid grid-cols-3">
         <button
           type="button"
           onClick={() => setMobileTab('media')}
