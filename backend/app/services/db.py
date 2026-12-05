@@ -267,6 +267,22 @@ def get_usage_metrics() -> dict:
         ).fetchall()
         recent_events = [dict(r) for r in recent_rows]
 
+        user_rows = conn.execute(
+            """
+            SELECT
+                u.id,
+                u.username,
+                u.role,
+                u.created_at,
+                u.last_login_at,
+                (SELECT COUNT(*) FROM audit_logs a WHERE a.user_id = u.id) AS actions_count,
+                (SELECT COUNT(*) FROM media_assets m WHERE m.user_id = u.id) AS assets_count
+            FROM users u
+            ORDER BY u.id ASC
+            """
+        ).fetchall()
+        user_stats = [dict(r) for r in user_rows]
+
     return {
         "users_count": users_count,
         "projects_count": projects_count,
@@ -280,6 +296,7 @@ def get_usage_metrics() -> dict:
             "bytes_exported": counters.get("bytes_exported", 0),
             "logins": counters.get("logins", 0),
         },
+        "user_stats": user_stats,
         "recent_events": recent_events,
     }
 

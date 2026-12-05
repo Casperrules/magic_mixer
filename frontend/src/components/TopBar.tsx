@@ -87,21 +87,21 @@ export const TopBar: React.FC<TopBarProps> = ({
   const healthOk = health?.status === 'ok';
 
   return (
-    <header className="h-14 shrink-0 border-b border-studio-border bg-studio-panel px-4 flex items-center justify-between gap-3">
-      <div className="flex items-center gap-3 min-w-0">
-        <div className="flex items-center gap-2 text-indigo-400 font-semibold tracking-tight">
+    <header className="min-h-14 shrink-0 border-b border-studio-border bg-studio-panel px-3 md:px-4 py-2 md:py-0 flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center gap-2 md:gap-3 min-w-0">
+        <div className="flex items-center gap-1.5 text-indigo-400 font-semibold tracking-tight shrink-0">
           <Waves className="w-5 h-5" />
           <span className="hidden sm:inline text-sm">Mixtape Studio</span>
         </div>
 
-        <div className="h-5 w-px bg-studio-border" />
+        <div className="h-5 w-px bg-studio-border hidden sm:block" />
 
         <input
           type="text"
           value={project.title}
           onChange={(e) => setTitle(e.target.value)}
           aria-label="Project Title"
-          className="bg-studio-surface/70 border border-studio-border rounded px-2.5 py-1 text-sm font-medium text-slate-100 focus:outline-none focus:border-indigo-500 w-44 sm:w-56 truncate"
+          className="bg-studio-surface/70 border border-studio-border rounded px-2 py-1 text-xs md:text-sm font-medium text-slate-100 focus:outline-none focus:border-indigo-500 w-32 sm:w-48 md:w-56 truncate"
         />
 
         <div
@@ -127,8 +127,8 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
-        <div className="flex items-center border border-studio-border rounded bg-studio-surface">
+      <div className="flex items-center gap-1.5 md:gap-2 flex-wrap">
+        <div className="hidden sm:flex items-center border border-studio-border rounded bg-studio-surface">
           <button
             type="button"
             onClick={undo}
@@ -164,7 +164,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           onClick={() => setAutoDuck(!project.auto_duck_dialogues)}
           title="Automatically lower music by -10 dB when dialogue plays"
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium border transition ${
+          className={`flex items-center gap-1 px-2 py-1.5 rounded text-xs font-medium border transition ${
             project.auto_duck_dialogues
               ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
               : 'bg-studio-surface border-studio-border text-slate-400 hover:text-slate-200'
@@ -174,21 +174,23 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="hidden sm:inline">Auto-Duck</span>
         </button>
 
-        <button
-          type="button"
-          onClick={onOpenMetrics}
-          title="View App Metrics & Usage"
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium bg-studio-surface hover:bg-slate-700/70 border border-studio-border text-slate-200 transition"
-        >
-          <BarChart3 className="w-3.5 h-3.5 text-cyan-400" />
-          <span className="hidden xl:inline">Metrics</span>
-        </button>
+        {currentUser?.role === 'admin' && (
+          <button
+            type="button"
+            onClick={onOpenMetrics}
+            title="View Admin Metrics & Usage"
+            className="flex items-center gap-1.5 px-2 py-1.5 rounded text-xs font-medium bg-studio-surface hover:bg-slate-700/70 border border-studio-border text-slate-200 transition"
+          >
+            <BarChart3 className="w-3.5 h-3.5 text-cyan-400" />
+            <span className="hidden xl:inline">Metrics</span>
+          </button>
+        )}
 
         <button
           type="button"
           onClick={handleSave}
           disabled={saving}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium bg-studio-surface hover:bg-slate-700/70 border border-studio-border text-slate-200 transition disabled:opacity-50"
+          className="flex items-center gap-1 px-2 py-1.5 rounded text-xs font-medium bg-studio-surface hover:bg-slate-700/70 border border-studio-border text-slate-200 transition disabled:opacity-50"
         >
           {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
           <span className="hidden sm:inline">Save</span>
@@ -199,7 +201,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             aria-label="Export Format"
             value={project.export_format}
             onChange={(e) => setExportFormat(e.target.value as 'mp3' | 'wav')}
-            className="bg-studio-surface text-xs font-medium text-slate-200 px-2 py-1.5 focus:outline-none border-r border-indigo-500/30"
+            className="bg-studio-surface text-xs font-medium text-slate-200 px-1.5 md:px-2 py-1.5 focus:outline-none border-r border-indigo-500/30"
           >
             <option value="mp3">.mp3</option>
             <option value="wav">.wav</option>
@@ -208,14 +210,15 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             onClick={handleExport}
             disabled={exporting || project.clips.length === 0}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex items-center gap-1.5 px-2.5 md:px-3 py-1.5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {exporting ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : (
               <Download className="w-3.5 h-3.5" />
             )}
-            <span>Export Mixtape</span>
+            <span className="hidden sm:inline">Export Mixtape</span>
+            <span className="sm:hidden">Export</span>
           </button>
         </div>
 

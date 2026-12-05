@@ -25,7 +25,7 @@ export const TimelineCanvas: React.FC = () => {
   const assetMap = new Map(project.media_bin.map((a) => [a.asset_id, a]));
   const trackTops = project.tracks.map((_, idx) => idx * LANE_HEIGHT);
 
-  const handleScrub = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handleScrub = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const updateFromClientX = (clientX: number) => {
       const x = Math.max(0, clientX - rect.left);
@@ -34,13 +34,13 @@ export const TimelineCanvas: React.FC = () => {
     };
     updateFromClientX(e.clientX);
 
-    const onMove = (ev: MouseEvent) => updateFromClientX(ev.clientX);
+    const onMove = (ev: PointerEvent) => updateFromClientX(ev.clientX);
     const onUp = () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
     };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
   };
 
   // Determine ruler tick interval based on zoom
@@ -55,7 +55,7 @@ export const TimelineCanvas: React.FC = () => {
   return (
     <div className="flex-1 flex overflow-hidden bg-studio-bg relative">
       {/* Left Track Headers */}
-      <div className="w-52 shrink-0 border-r border-studio-border bg-studio-panel flex flex-col z-20">
+      <div className="w-36 md:w-52 shrink-0 border-r border-studio-border bg-studio-panel flex flex-col z-20">
         <div className="h-8 border-b border-studio-border px-3 flex items-center text-[11px] font-semibold uppercase tracking-wider text-slate-400">
           Tracks
         </div>
@@ -131,8 +131,8 @@ export const TimelineCanvas: React.FC = () => {
         <div style={{ width: `${canvasWidthPx}px` }} className="relative min-h-full">
           {/* Time Ruler */}
           <div
-            onMouseDown={handleScrub}
-            className="h-8 sticky top-0 z-20 bg-studio-surface border-b border-studio-border cursor-pointer select-none"
+            onPointerDown={handleScrub}
+            className="h-8 sticky top-0 z-20 bg-studio-surface border-b border-studio-border cursor-pointer select-none touch-none"
           >
             {ticks.map((sec) => (
               <div

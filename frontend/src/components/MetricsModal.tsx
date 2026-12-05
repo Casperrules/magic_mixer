@@ -124,6 +124,56 @@ export const MetricsModal: React.FC<MetricsModalProps> = ({ onClose }) => {
                   ))}
                 </div>
 
+                {metrics.user_stats && metrics.user_stats.length > 0 && (
+                  <div>
+                    <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                      Users Breakdown ({metrics.user_stats.length})
+                    </div>
+                    <div className="rounded-lg border border-studio-border bg-studio-bg overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-studio-border text-[10px] uppercase text-slate-400 bg-studio-surface/60">
+                          <tr>
+                            <th className="px-3 py-2">User</th>
+                            <th className="px-3 py-2">Role</th>
+                            <th className="px-3 py-2 text-right">Assets</th>
+                            <th className="px-3 py-2 text-right">Actions</th>
+                            <th className="px-3 py-2 text-right">Last Login</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-studio-border">
+                          {metrics.user_stats.map((u) => (
+                            <tr key={u.id} className="hover:bg-studio-surface/40">
+                              <td className="px-3 py-2 font-mono text-slate-100">@{u.username}</td>
+                              <td className="px-3 py-2">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase ${
+                                    u.role === 'admin'
+                                      ? 'bg-emerald-500/20 text-emerald-300'
+                                      : 'bg-slate-700 text-slate-300'
+                                  }`}
+                                >
+                                  {u.role}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono text-indigo-300">
+                                {u.assets_count}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono text-cyan-300">
+                                {u.actions_count}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono text-[11px] text-slate-400">
+                                {u.last_login_at
+                                  ? new Date(u.last_login_at).toLocaleString()
+                                  : 'Never'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
                 <div>
                   <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
                     Recent Activity (Audit Log)

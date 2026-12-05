@@ -208,13 +208,21 @@ def test_upload_range_save_export_download_and_metrics(client: TestClient, tmp_p
         assert r_dl.status_code == 200
         assert len(r_dl.content) == export_file.stat().st_size
 
-        # Metrics endpoint reflects usage
-        r_metrics = client.get("/api/metrics", headers=headers)
+        # Metrics endpoint: non-admin rejected with 403, admin allowed with user_stats
+        assert client.get("/api/metrics", headers=headers).status_code == 403
+        r_admin = client.post(
+            "/api/auth/login",
+            json={"username": "admin", "password": "AdminMixtape123!"},
+        )
+        assert r_admin.status_code == 200
+        admin_headers = {"Authorization": f"Bearer {r_admin.json()['access_token']}"}
+        r_metrics = client.get("/api/metrics", headers=admin_headers)
         assert r_metrics.status_code == 200
         metrics = r_metrics.json()
         assert metrics["users_count"] >= 1
         assert metrics["counters"]["exports_generated"] >= 1
         assert metrics["counters"]["exports_downloaded"] >= 1
+        assert len(metrics["user_stats"]) >= 1
         assert len(metrics["recent_events"]) >= 1
     finally:
         for p in created_files:

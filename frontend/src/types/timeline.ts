@@ -101,4 +101,13 @@ export interface UsageMetrics {
     created_at: string;
     username: string | null;
   }>;
+  user_stats?: Array<{
+    id: number;
+    username: string;
+    role: string;
+    created_at: string;
+    last_login_at: string | null;
+    actions_count: number;
+    assets_count: number;
+  }>;
 }

@@ -260,6 +260,8 @@ def api_me(user: dict = Depends(get_current_user)) -> AuthUserResponse:
 
 @app.get("/api/metrics")
 def api_metrics(user: dict = Depends(get_current_user)) -> dict:
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
     return get_usage_metrics()
 
 

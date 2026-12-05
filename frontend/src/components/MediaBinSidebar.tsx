@@ -218,7 +218,7 @@ export const MediaBinSidebar: React.FC<MediaBinSidebarProps> = ({
   };
 
   return (
-    <aside className="w-72 shrink-0 border-r border-studio-border bg-studio-panel flex flex-col overflow-hidden">
+    <aside className="w-full md:w-72 flex-1 md:flex-none shrink-0 md:border-r border-studio-border bg-studio-panel flex flex-col overflow-hidden">
       <div className="p-3 border-b border-studio-border space-y-3">
         <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-400">
           <span>Audio Ingestion</span>

@@ -18,7 +18,7 @@ export const InspectorPanel: React.FC = () => {
 
   if (!selectedClip) {
     return (
-      <aside className="w-72 shrink-0 border-l border-studio-border bg-studio-panel p-4 flex flex-col justify-between">
+      <aside className="w-full md:w-72 flex-1 md:flex-none shrink-0 md:border-l border-studio-border bg-studio-panel p-4 flex flex-col justify-between overflow-y-auto">
         <div className="space-y-3">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
             <Sliders className="w-3.5 h-3.5" />
@@ -65,7 +65,7 @@ export const InspectorPanel: React.FC = () => {
   const maxAssetMs = asset?.duration_ms ?? selectedClip.trim_end_ms;
 
   return (
-    <aside className="w-72 shrink-0 border-l border-studio-border bg-studio-panel p-4 overflow-y-auto space-y-5">
+    <aside className="w-full md:w-72 flex-1 md:flex-none shrink-0 md:border-l border-studio-border bg-studio-panel p-4 overflow-y-auto space-y-5">
       <div>
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">
           <Sliders className="w-3.5 h-3.5" />

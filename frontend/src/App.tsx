@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Music, Sliders, Waves } from 'lucide-react';
 import { apiClient, setAuthExpiredHandler } from './api/client';
 import { audioEngine } from './audio/audioEngine';
 import { AuthModal } from './components/AuthModal';
@@ -23,6 +24,9 @@ export function App() {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [metricsOpen, setMetricsOpen] = useState(false);
+  const [mobileTab, setMobileTab] = useState<'media' | 'timeline' | 'inspector'>('timeline');
+  const mediaCount = useProjectStore((s) => s.project.media_bin.length);
+  const selectedCount = useProjectStore((s) => s.selectedClipIds.length);
   const [paywallInfo, setPaywallInfo] = useState<{
     message: string;
     amountCents: number;
@@ -179,10 +183,20 @@ export function App() {
         onNotify={notify}
       />
 
-      <div className="flex-1 flex overflow-hidden">
-        <MediaBinSidebar currentUser={currentUser} health={health} onNotify={notify} />
+      <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
+        <div
+          className={`${
+            mobileTab === 'media' ? 'flex flex-1 overflow-hidden' : 'hidden'
+          } md:flex md:flex-none`}
+        >
+          <MediaBinSidebar currentUser={currentUser} health={health} onNotify={notify} />
+        </div>
 
-        <main className="flex-1 flex flex-col overflow-hidden">
+        <main
+          className={`${
+            mobileTab === 'timeline' ? 'flex' : 'hidden'
+          } md:flex flex-1 flex-col overflow-hidden`}
+        >
           <TimelineCanvas />
           <SequenceDrawer />
           <TransportBar
@@ -192,14 +206,70 @@ export function App() {
           />
         </main>
 
-        <InspectorPanel />
+        <div
+          className={`${
+            mobileTab === 'inspector' ? 'flex flex-1 overflow-hidden' : 'hidden'
+          } md:flex md:flex-none`}
+        >
+          <InspectorPanel />
+        </div>
       </div>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav className="md:hidden h-14 shrink-0 border-t border-studio-border bg-studio-panel grid grid-cols-3">
+        <button
+          type="button"
+          onClick={() => setMobileTab('media')}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition ${
+            mobileTab === 'media' ? 'text-indigo-400 bg-indigo-500/10' : 'text-slate-400'
+          }`}
+        >
+          <div className="relative">
+            <Music className="w-4 h-4" />
+            {mediaCount > 0 && (
+              <span className="absolute -top-1.5 -right-2.5 px-1 rounded-full bg-indigo-600 text-white text-[9px] font-mono">
+                {mediaCount}
+              </span>
+            )}
+          </div>
+          <span>Media</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setMobileTab('timeline')}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition ${
+            mobileTab === 'timeline' ? 'text-cyan-400 bg-cyan-500/10' : 'text-slate-400'
+          }`}
+        >
+          <Waves className="w-4 h-4" />
+          <span>Timeline</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setMobileTab('inspector')}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition ${
+            mobileTab === 'inspector' ? 'text-amber-400 bg-amber-500/10' : 'text-slate-400'
+          }`}
+        >
+          <div className="relative">
+            <Sliders className="w-4 h-4" />
+            {selectedCount > 0 && (
+              <span className="absolute -top-1 -right-2 w-2 h-2 rounded-full bg-amber-400" />
+            )}
+          </div>
+          <span>Inspector</span>
+        </button>
+      </nav>
 
       {authChecked && !currentUser && (
         <AuthModal onAuthenticated={(user) => setCurrentUser(user)} />
       )}
 
-      {metricsOpen && <MetricsModal onClose={() => setMetricsOpen(false)} />}
+      {metricsOpen && currentUser?.role === 'admin' && (
+        <MetricsModal onClose={() => setMetricsOpen(false)} />
+      )}
 
       {paywallInfo && (
         <PaywallModal

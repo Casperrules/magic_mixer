@@ -50,7 +50,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
   };
 
   return (
-    <div className="h-12 shrink-0 border-t border-studio-border bg-studio-panel px-4 flex items-center justify-between gap-3">
+    <div className="min-h-12 shrink-0 border-t border-studio-border bg-studio-panel px-2.5 md:px-4 py-1.5 md:py-0 flex flex-wrap items-center justify-between gap-2">
       {/* Left: Transport Controls */}
       <div className="flex items-center gap-2">
         <button
